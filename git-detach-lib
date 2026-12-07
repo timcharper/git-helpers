@@ -1,0 +1,14 @@
+# Shared by git-detach and git-reattach (sourced, not executed).
+#
+# State lives inside the worktree's git dir (invisible to `git status`):
+#   info/detached-branch  the branch that was checked out
+#   info/detach-stash     sha of the autostash made at detach time, if any
+
+gd_dir() { git -C "$1" rev-parse --absolute-git-dir; }
+gd_branch_file() { echo "$(gd_dir "$1")/info/detached-branch"; }
+gd_stash_file() { echo "$(gd_dir "$1")/info/detach-stash"; }
+
+# True if the tree has tracked changes (untracked/ignored files don't count).
+gd_dirty() { git -C "$1" status --porcelain | grep -qv '^\(??\|!!\)'; }
+
+gd_die() { echo "$GD_CMD: $*" >&2; exit 1; }

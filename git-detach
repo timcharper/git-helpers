@@ -1,0 +1,63 @@
+#!/bin/bash
+# git detach [-C <dir>] [--stash|--wip|--ignore]
+#
+# Release the current worktree's branch (so it can be checked out elsewhere)
+# by remembering it in <gitdir>/info/detached-branch and running
+# `git checkout --detach`. Undo with `git reattach`.
+#
+# Tracked changes need a decision: --stash (autostash, re-applied by
+# reattach), --wip (commit as "WIP"), --ignore (leave them in place). With no
+# flag and a tty, asks; without a tty, fails.
+set -e
+GD_CMD=git-detach
+. "$(dirname "$(readlink -f "$0")")/git-detach-lib"
+
+root=. action=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C) root=$2; shift 2 ;;
+    --stash) action=stash; shift ;;
+    --wip) action=wip; shift ;;
+    --ignore) action=ignore; shift ;;
+    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \?//'; exit 0 ;;
+    *) gd_die "unknown argument: $1" ;;
+  esac
+done
+
+branch=$(git -C "$root" symbolic-ref --short -q HEAD) || { echo "already detached: $root" >&2; exit 0; }
+info="$(gd_dir "$root")/info"
+mkdir -p "$info"
+
+if gd_dirty "$root" && [ -z "$action" ]; then
+  [ -t 0 ] || gd_die "working tree is not clean: $root (pass --stash, --wip or --ignore)"
+  echo "Working tree is not clean: $root" >&2
+  git -C "$root" status >&2
+  while [ -z "$action" ]; do
+    read -r -p "[s]tash / [w]ip commit / [i]gnore / [a]bort: " c </dev/tty
+    case "$c" in
+      s|stash) action=stash ;;
+      w|wip) action=wip ;;
+      i|ignore) action=ignore ;;
+      a|abort) gd_die "aborted" ;;
+    esac
+  done
+fi
+
+if gd_dirty "$root"; then
+  case "$action" in
+    stash)
+      git -C "$root" add -A
+      git -C "$root" stash push -m "git-detach autostash" >&2
+      sha=$(git -C "$root" rev-parse 'stash@{0}')
+      echo "$sha" >"$info/detach-stash"
+      echo "stashed ($sha)" >&2 ;;
+    wip)
+      git -C "$root" add -A
+      git -C "$root" commit -n -m WIP >&2 ;;
+    ignore) echo "leaving dirty state in place" >&2 ;;
+  esac
+fi
+
+echo "$branch" >"$info/detached-branch"
+git -C "$root" checkout --detach >&2
+echo "detached ($branch): $(cd "$root" && pwd)" >&2

@@ -1,0 +1,37 @@
+#!/bin/bash
+# git reattach [-C <dir>]
+#
+# Undo `git detach`: check the saved branch back out in this worktree and
+# re-apply the autostash made at detach time, if any. Exits 0 with a note if
+# there is nothing saved.
+set -e
+GD_CMD=git-reattach
+. "$(dirname "$(readlink -f "$0")")/git-detach-lib"
+
+root=.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C) root=$2; shift 2 ;;
+    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \?//'; exit 0 ;;
+    *) gd_die "unknown argument: $1" ;;
+  esac
+done
+
+saved=$(gd_branch_file "$root")
+[ -f "$saved" ] || { echo "nothing to reattach: $root" >&2; exit 0; }
+branch=$(<"$saved")
+
+git -C "$root" checkout "$branch" >&2 || gd_die "checkout of '$branch' failed, left detached"
+rm -f "$saved"
+echo "reattached ($branch)" >&2
+
+stash_file=$(gd_stash_file "$root")
+if [ -f "$stash_file" ]; then
+  sha=$(<"$stash_file")
+  rm -f "$stash_file"
+  ref=$(git -C "$root" stash list --format='%gd %H' | awk -v s="$sha" '$2 == s { print $1 }')
+  [ -n "$ref" ] || gd_die "stash $sha not found, may have been dropped manually"
+  git -C "$root" stash apply "$ref" >&2 && git -C "$root" stash drop "$ref" >&2 \
+    || gd_die "stash $sha failed to re-apply, left in stash list"
+  echo "stash re-applied ($sha)" >&2
+fi
